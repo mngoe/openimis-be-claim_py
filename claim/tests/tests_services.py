@@ -435,7 +435,7 @@ class ClaimSubmitServiceTestCase(TestCase):
     def test_claim_update(self):
         """Test of claim_update method"""
 
-        service = create_test_service(self.test_district.id)
+        service = create_test_service("V")
         item = create_test_item("D")
         claim_service = mock.MagicMock()
 
