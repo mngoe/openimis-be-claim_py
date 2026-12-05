@@ -262,6 +262,8 @@ class ClaimInputType(OpenIMISMutation.Input):
     restore = graphene.UUID(required=False)
     feedback_available = graphene.Boolean(default=False)
     feedback_status = TinyInt(required=False)
+    refer_from_id = graphene.Int(required=False)
+    refer_to_id = graphene.Int(required=False)
     feedback = graphene.Field(FeedbackInputType, required=False)
     care_type = graphene.String(required=False)
 
