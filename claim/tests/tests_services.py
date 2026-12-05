@@ -475,13 +475,13 @@ class ClaimSubmitServiceTestCase(TestCase):
             "save_history"
         ) as mock_save_history, \
             mock.patch.object(
-                claim.items,
-                "update"
-            ) as mock_items_update, \
+                claim,
+                "items"
+            ) as mock_items, \
             mock.patch.object(
-                claim.services,
-                "update"
-            ) as mock_services_update, \
+                claim,
+                "services"
+            ) as mock_services, \
             mock.patch.object(
                 claim_module.services.ClaimService.objects,
                 "filter",
@@ -551,5 +551,5 @@ class ClaimSubmitServiceTestCase(TestCase):
             claim, data, user
         )
 
-        mock_items_update.assert_called_once()
-        mock_services_update.assert_called_once()
+        mock_items.update.assert_called_once()
+        mock_services.update.assert_called_once()
