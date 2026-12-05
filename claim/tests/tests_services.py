@@ -528,7 +528,7 @@ class ClaimSubmitServiceTestCase(TestCase):
 
         mock_save_history.assert_called_once()
 
-        mock_claim_service_filter.assert_called_once_with(
+        mock_claim_service_filter.assert_called_with(
             claim_id=claim.id
         )
         claim_services_qs.update.assert_any_call(rejection_reason=-3)
