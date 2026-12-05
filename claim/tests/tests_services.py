@@ -52,6 +52,7 @@ class ClaimSubmitServiceTestCase(TestCase):
         cls.hf_ipl = create_test_item_pricelist(cls.test_district.id)
         # cls.test_hf = create_test_health_facility("1", cls.test_district.id, custom_props={'services_pricelist': cls.hf_spl, 'items_pricelist': cls.hf_ipl}, valid=True)
         cls.test_hf=create_test_health_facility("1", cls.test_district.id, valid=True)
+        cls.test_hf2=create_test_health_facility("2", cls.test_district.id, valid=True)
         props = dict(
             last_name="name",
             other_names="surname",
@@ -366,7 +367,9 @@ class ClaimSubmitServiceTestCase(TestCase):
     def _get_test_dict(self, code=None):
         return {
             "health_facility_id": self.test_claim.health_facility_id, 
-            "icd_id": self.test_icd.id, 
+            "icd_id": self.test_icd.id,
+            "refer_from_id": self.test_hf.id,
+            "refer_to_id": self.test_hf2.id,
             "date_from": self.test_claim.date_from, 
             "code": self.test_claim.code if code is None else code,
             "date_claimed": self.test_claim.date_claimed, 
