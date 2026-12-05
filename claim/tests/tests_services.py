@@ -475,11 +475,11 @@ class ClaimSubmitServiceTestCase(TestCase):
             "save_history"
         ) as mock_save_history, \
             mock.patch.object(
-                claim.items,
+                claim_module.services.claim.items,
                 "update"
             ) as mock_items_update, \
             mock.patch.object(
-                claim.services,
+                claim_module.services.claim.services,
                 "update"
             ) as mock_services_update, \
             mock.patch.object(
