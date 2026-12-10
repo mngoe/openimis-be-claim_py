@@ -13,6 +13,7 @@ from policy.test_helpers import create_test_policy2
 from insuree.models import Insuree
 from location.test_helpers import create_test_health_facility, create_test_location
 from medical.test_helpers import create_test_item, create_test_service
+from claim.test_factories import ClaimAttachmentFactory
 
 class DummyUser:
     def __init__(self):
@@ -66,6 +67,9 @@ def create_test_claim(custom_props=None, user=DummyUser(), product=None):
     )
 
     return claim
+
+def create_test_claim_attachment(claim, custom_props=None):
+    return ClaimAttachmentFactory(claim=claim, **(custom_props or {}))
 
 def create_test_claimitem(claim, item_type='D', valid=True, custom_props=None, product=None):
     if custom_props is None:
