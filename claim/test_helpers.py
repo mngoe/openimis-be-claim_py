@@ -1,4 +1,5 @@
 from claim.models import Claim, ClaimService, ClaimItem, ClaimDedRem, ClaimAdmin
+from claim.test_factories import ClaimAttachmentFactory
 from claim.validations import get_claim_category, approved_amount
 from claim.services import claim_create, update_sum_claims
 from medical.test_helpers import get_item_of_type, get_service_of_category
@@ -27,6 +28,8 @@ def create_test_claim(custom_props={}, user = DummyUser() ):
         }, user
     )
 
+def create_test_claim_attachment(claim, custom_props=None):
+    return ClaimAttachmentFactory(claim=claim, **(custom_props or {}))
 
 def create_test_claimitem(claim, item_type, valid=True, custom_props={}):
     item =  ClaimItem.objects.create(
