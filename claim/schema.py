@@ -13,7 +13,7 @@ from core.schema import OrderedDjangoFilterConnectionField, OfficerGQLType
 from core import filter_validity
 from django.db.models.functions import Cast
 
-from .models import ClaimMutation
+from .models import ClaimMutation, ClaimAttachment
 from django.utils.translation import gettext as _
 from graphene_django.filter import DjangoFilterConnectionField
 import ast
@@ -105,16 +105,20 @@ class Query(graphene.ObjectType):
         return False if errors else True
 
     def resolve_claim(self, info, id=None, uuid=None, **kwargs):
-        if (
-            not info.context.user.has_perms(ClaimConfig.gql_query_claims_perms)
-            and settings.ROW_SECURITY
-        ):
+        if not info.context.user.has_perms(ClaimConfig.gql_query_claims_perms):
             raise PermissionDenied(_("unauthorized"))
 
+        # A plain Field gets no queryset hook from graphene, so the lookup goes
+        # through the model's row security itself. A claim outside the user's
+        # scope resolves to null, exactly like one that does not exist, so the
+        # answer does not reveal which ids exist elsewhere.
         if id is not None:
-            return Claim.objects.get(id=id)
-        if uuid is not None:
-            return Claim.objects.get(uuid=uuid)
+            lookup = {"id": id}
+        elif uuid is not None:
+            lookup = {"uuid": uuid}
+        else:
+            return None
+        return Claim.get_queryset(Claim.objects.all(), info).filter(**lookup).first()
 
     def resolve_claims(self, info, **kwargs):
         class AttachmentStatusEnum(Enum):
@@ -199,6 +203,7 @@ class Query(graphene.ObjectType):
     def resolve_claim_attachments(self, info, **kwargs):
         if not info.context.user.has_perms(ClaimConfig.gql_query_claims_perms):
             raise PermissionDenied(_("unauthorized"))
+        return ClaimAttachment.get_queryset(ClaimAttachment.objects.all(), info)
 
     def resolve_claim_admins(
             self,
