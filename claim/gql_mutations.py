@@ -734,7 +734,7 @@ class SubmitClaimsPreAuthorizationMutation(OpenIMISMutation, ClaimSubmissionStat
     @classmethod
     @mutation_on_uuids_from_filter(Claim, ClaimGQLType, 'additional_filters', __filter_handlers)
     def async_mutate(cls, user, **data):
-        if not user.has_perms(ClaimConfig.gql_mutation_submit_claims_perms):
+        if not user.has_perms(ClaimConfig.gql_submit_preauth_perms):
             raise PermissionDenied(_("unauthorized"))
         errors = []
         uuids = data.get("uuids", [])
@@ -1139,7 +1139,7 @@ class SaveClaimReviewMutation(OpenIMISMutation):
             claim_service_elements = []
             for service in services:
                 service_id = service.pop('id')
-                service_linked = service.pop('service_service_set', [])
+                service_linked = service.pop('service_item_set', [])
                 logger.debug("service_linked %s", service_linked)
                 service_service_set = service.pop('service_service_set', [])
                 logger.debug("service_service_set %s", service_service_set)
