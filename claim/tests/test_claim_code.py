@@ -11,7 +11,8 @@ from claim.services import (
     assign_claim_code,
     claim_create,
     generate_claim_code,
-    is_cheque_sante_program,
+    is_claim_code_generated,
+    is_manual_claim_code_program,
     should_autogenerate_claim_code,
 )
 from claim.test_helpers import DummyUser, create_test_claim
@@ -21,6 +22,10 @@ from medical.test_helpers import create_test_diagnosis
 from program.test_helpers import create_test_program
 
 
+NUMBERING_ENABLED = {"enabled": True}
+
+
+@mock.patch.object(ClaimConfig, "claim_code_numbering", NUMBERING_ENABLED)
 class ClaimCodeNumberingTestCase(TestCase):
     """D34 claim numbering: `<HF code>.<program code>.<6-digit sequence>` for claims outside Chèque Santé."""
 
@@ -30,8 +35,7 @@ class ClaimCodeNumberingTestCase(TestCase):
         cls.hf = create_test_health_facility('HFAAA', location.id, valid=True)
         cls.other_hf = create_test_health_facility('HFBBB', location.id, valid=True)
         cls.program = create_test_program(code="VIH", name="VIH")
-        cls.cs_program = create_test_program(code="CS", name="Programme CS")
-        cls.cs_named_program = create_test_program(code="CHQ", name="Chèque Santé")
+        cls.cs_program = create_test_program(code="CCS", name="Chèque Santé")
         cls.insuree = create_test_insuree()
         cls.icd = create_test_diagnosis()
         cls.user = DummyUser()
@@ -63,22 +67,33 @@ class ClaimCodeNumberingTestCase(TestCase):
             **extra,
         }
 
-    def test_is_cheque_sante_program(self):
-        self.assertTrue(is_cheque_sante_program(self.cs_program))
-        self.assertTrue(is_cheque_sante_program(self.cs_named_program))
-        self.assertTrue(is_cheque_sante_program(self.cs_named_program.idProgram))
-        self.assertFalse(is_cheque_sante_program(self.program))
-        self.assertFalse(is_cheque_sante_program(self.program.idProgram))
-        self.assertFalse(is_cheque_sante_program(None))
+    def test_is_manual_claim_code_program(self):
+        self.assertTrue(is_manual_claim_code_program(self.cs_program))
+        self.assertTrue(is_manual_claim_code_program(self.cs_program.idProgram))
+        self.assertFalse(is_manual_claim_code_program(self.program))
+        self.assertFalse(is_manual_claim_code_program(None))
+        with mock.patch.object(ClaimConfig, "claim_code_numbering", {"enabled": True, "manual_program_codes": ["VIH"]}):
+            self.assertTrue(is_manual_claim_code_program(self.program))
+            self.assertFalse(is_manual_claim_code_program(self.cs_program))
 
     def test_should_autogenerate_claim_code(self):
-        data = {"autogenerate": True, "source": Claim.SOURCE_WEB, "program": self.program}
+        data = {"source": Claim.SOURCE_WEB, "program": self.program}
         self.assertTrue(should_autogenerate_claim_code(data))
         self.assertTrue(should_autogenerate_claim_code({**data, "program": self.program.idProgram}))
-        self.assertFalse(should_autogenerate_claim_code({**data, "autogenerate": False}))
-        self.assertFalse(should_autogenerate_claim_code({**data, "source": Claim.SOURCE_MOBILE}))
+        self.assertTrue(should_autogenerate_claim_code({**data, "source": Claim.SOURCE_MOBILE}))
+        self.assertFalse(should_autogenerate_claim_code({**data, "source": Claim.SOURCE_XML}))
+        self.assertFalse(should_autogenerate_claim_code({**data, "source": None}))
         self.assertFalse(should_autogenerate_claim_code({**data, "restore": uuid4()}))
+        self.assertFalse(should_autogenerate_claim_code({**data, "uuid": str(uuid4())}))
         self.assertFalse(should_autogenerate_claim_code({**data, "program": self.cs_program}))
+        with mock.patch.object(ClaimConfig, "claim_code_numbering", {"enabled": False}):
+            self.assertFalse(should_autogenerate_claim_code(data))
+
+    def test_legacy_autogeneration_when_numbering_disabled(self):
+        data = {"source": Claim.SOURCE_WEB, "program": self.program, "autogenerate": True}
+        with mock.patch.object(ClaimConfig, "claim_code_numbering", {"enabled": False}):
+            self.assertTrue(is_claim_code_generated(data))
+            self.assertFalse(is_claim_code_generated({**data, "autogenerate": False}))
 
     def test_generate_first_claim_code(self):
         self.assertEqual(generate_claim_code(self.hf, self.program), "HFAAA.VIH.000001")
@@ -86,10 +101,12 @@ class ClaimCodeNumberingTestCase(TestCase):
 
     def test_generate_next_claim_code_per_facility_and_program(self):
         self._existing_claim("HFAAA.VIH.000007")
+        self._existing_claim("HFAAA.VIH.000010")
         self._existing_claim("HFAAA.VIH.12")  # not a generated number, ignored
+        self._existing_claim("HFAAA.VIH.ABCDEF")  # same length, not numeric, ignored
         self._existing_claim("HFBBB.VIH.000050", hf=self.other_hf)  # other facility
         self._existing_claim("HFAAA.VIH.000099", valid=False)  # historical row
-        self.assertEqual(generate_claim_code(self.hf, self.program), "HFAAA.VIH.000008")
+        self.assertEqual(generate_claim_code(self.hf, self.program), "HFAAA.VIH.000011")
         self.assertEqual(generate_claim_code(self.other_hf, self.program), "HFBBB.VIH.000051")
 
     def test_generate_claim_code_respects_max_length(self):
@@ -98,23 +115,30 @@ class ClaimCodeNumberingTestCase(TestCase):
                 generate_claim_code(self.hf, self.program)
 
     def test_assign_claim_code_requires_manual_code_for_cheque_sante(self):
-        with self.assertRaises(ValidationError):
-            assign_claim_code({"program": self.cs_program, "health_facility": self.hf}, autogenerate=True)
-        data = {"program": self.cs_program, "health_facility": self.hf, "code": "CS-MANUAL"}
-        assign_claim_code(data, autogenerate=True)
+        for code in (None, "", "AUTO", "auto"):
+            with self.assertRaises(ValidationError):
+                assign_claim_code({"program": self.cs_program, "health_facility": self.hf,
+                                   "source": Claim.SOURCE_WEB, "code": code})
+        data = {"program": self.cs_program, "health_facility": self.hf, "source": Claim.SOURCE_WEB,
+                "code": "CS-MANUAL", "autogenerate": True}
+        assign_claim_code(data)
         self.assertEqual(data["code"], "CS-MANUAL")
+        self.assertNotIn("autogenerate", data)
 
-    def test_assign_claim_code_only_when_requested(self):
-        data = {"program": self.program, "health_facility": self.hf, "code": "MANUAL"}
-        assign_claim_code(data, autogenerate=False)
-        self.assertEqual(data["code"], "MANUAL")
-        assign_claim_code(data, autogenerate=True)
+    def test_assign_claim_code_replaces_mobile_code(self):
+        data = {"program": self.program, "health_facility": self.hf, "source": Claim.SOURCE_MOBILE, "code": "TYPED"}
+        assign_claim_code(data)
         self.assertEqual(data["code"], "HFAAA.VIH.000001")
 
+    def test_assign_claim_code_keeps_code_outside_numbering(self):
+        data = {"program": self.program, "health_facility": self.hf, "source": Claim.SOURCE_XML, "code": "MANUAL"}
+        assign_claim_code(data)
+        self.assertEqual(data["code"], "MANUAL")
+
     def test_claim_create_generates_code_for_direct_callers(self):
-        claim = claim_create(self._new_claim_data(), self.user, autogenerate_code=True)
+        claim = claim_create(self._new_claim_data(source=Claim.SOURCE_WEB), self.user, autogenerate_code=True)
         self.assertEqual(claim.code, "HFAAA.VIH.000001")
-        claim = claim_create(self._new_claim_data(autogenerate=True), self.user)
+        claim = claim_create(self._new_claim_data(source=Claim.SOURCE_WEB, autogenerate=True), self.user)
         self.assertEqual(claim.code, "HFAAA.VIH.000002")
 
     def test_claim_create_keeps_code_without_flag(self):

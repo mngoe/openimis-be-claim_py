@@ -4,7 +4,7 @@ from enum import Enum
 from core.models import Officer, MutationLog
 from insuree.models import Insuree, Family
 from location.models import HealthFacility, Location, LocationManager
-from .services import check_unique_claim_code, should_autogenerate_claim_code
+from .services import check_unique_claim_code, is_claim_code_generated
 import django
 from core.schema import signal_mutation_module_validate, signal_mutation_module_after_mutating
 from django.db.models import OuterRef, Subquery, Avg, Q
@@ -428,7 +428,7 @@ def on_claim_after_mutation(sender, **kwargs):
         return []
     elif kwargs.get('mutation_class', None) != 'CreateClaimMutation':
         return []
-    if 'data' in kwargs and should_autogenerate_claim_code(kwargs['data']):
+    if 'data' in kwargs and is_claim_code_generated(kwargs['data']):
         try:
             mutation_client_id = kwargs.get('data')['client_mutation_id']
             mutation_log = MutationLog.objects.filter(client_mutation_id=mutation_client_id).first()
