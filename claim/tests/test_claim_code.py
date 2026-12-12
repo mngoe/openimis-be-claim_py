@@ -17,6 +17,7 @@ from claim.services import (
 )
 from claim.test_helpers import DummyUser, create_test_claim
 from insuree.test_helpers import create_test_insuree
+from location.models import HealthFacility
 from location.test_helpers import create_test_health_facility, create_test_location
 from medical.test_helpers import create_test_diagnosis
 from program.test_helpers import create_test_program
@@ -108,6 +109,12 @@ class ClaimCodeNumberingTestCase(TestCase):
         self._existing_claim("HFAAA.VIH.000099", valid=False)  # historical row
         self.assertEqual(generate_claim_code(self.hf, self.program), "HFAAA.VIH.000011")
         self.assertEqual(generate_claim_code(self.other_hf, self.program), "HFBBB.VIH.000051")
+
+    def test_generate_claim_code_requires_active_health_facility(self):
+        hf = create_test_health_facility('HFCCC', self.hf.location_id, valid=True)
+        HealthFacility.objects.filter(id=hf.id).update(validity_to=datetime.datetime.now())
+        with self.assertRaises(ValidationError):
+            generate_claim_code(hf.id, self.program)
 
     def test_generate_claim_code_respects_max_length(self):
         with mock.patch.object(ClaimConfig, "max_claim_length", 10):

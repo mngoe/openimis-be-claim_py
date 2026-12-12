@@ -444,7 +444,10 @@ def get_claim_code_numbering_config():
 
 
 def _get_program(program):
-    """Accept a Program instance or its id."""
+    """
+    Accept a Program instance or its id. Program is not a versioned model (no history rows, no
+    validity_to; deletion sets validityDateTo), so the primary key lookup returns the program itself.
+    """
     if not program or hasattr(program, "code"):
         return program or None
     from program.models import Program
@@ -544,8 +547,14 @@ def generate_claim_code(health_facility, program):
 
     program = _get_program(program)
     health_facility_id = getattr(health_facility, "pk", health_facility)
-    locked_health_facility = HealthFacility.objects.select_for_update().filter(pk=health_facility_id).first()
-    health_facility_code = (getattr(locked_health_facility, "code", None) or "").strip()
+    locked_health_facility = (
+        HealthFacility.objects.select_for_update()
+        .filter(pk=health_facility_id, validity_to__isnull=True)
+        .first()
+    )
+    if locked_health_facility is None:
+        raise ValidationError(_("The health facility of the claim is not active."))
+    health_facility_code = (locked_health_facility.code or "").strip()
     program_code = (getattr(program, "code", None) or "").strip()
     if not health_facility_code or not program_code:
         raise ValidationError(_("Health facility and program codes are required to generate a claim code."))
