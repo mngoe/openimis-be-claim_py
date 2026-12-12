@@ -440,7 +440,15 @@ def on_claim_after_mutation(sender, **kwargs):
         # The generated code is read from the created claim: mobile requests do not carry the
         # "autogenerate" flag, so core does not merge the generated code into `data` for them.
         claim_mutation = ClaimMutation.objects.filter(mutation=mutation_log).select_related('claim').first()
-        code = claim_mutation.claim.code if claim_mutation else data.get('code')
+        if claim_mutation:
+            code = claim_mutation.claim.code
+        elif data.get('autogenerate'):
+            code = data.get('code')  # merged by core from the mutation result
+        else:
+            # e.g. a mobile claim: data['code'] is the code typed by the user, not the generated one
+            logger.error("Created claim not linked to mutation log %s, the generated code is not recorded",
+                         mutation_log.id)
+            return []
         mutation_log.client_mutation_label = (
             data.get('client_mutation_label') if data.get('autogenerate') else f"Create Claim - {code}"
         )
