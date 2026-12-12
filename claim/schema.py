@@ -443,7 +443,10 @@ def on_claim_after_mutation(sender, **kwargs):
         if claim_mutation:
             code = claim_mutation.claim.code
         elif data.get('autogenerate'):
-            code = data.get('code')  # merged by core from the mutation result
+            # Reachable: `data` is core's dict. async_mutate receives a copy (mutation_data = data.copy()),
+            # so assign_claim_code removes "autogenerate" from that copy only, and core merges the
+            # mutation result (generated code) into this dict for flagged requests.
+            code = data.get('code')
         else:
             # e.g. a mobile claim: data['code'] is the code typed by the user, not the generated one
             logger.error("Created claim not linked to mutation log %s, the generated code is not recorded",

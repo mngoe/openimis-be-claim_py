@@ -381,10 +381,13 @@ def update_or_create_claim(data, user):
 
 def link_claim_to_mutation(claim, client_mutation_id):
     if not client_mutation_id:
+        logger.warning("Claim %s created without client mutation id, not linked to its mutation log", claim.uuid)
         return
     mutation_log = MutationLog.objects.filter(client_mutation_id=client_mutation_id).first()
     if mutation_log:
         ClaimMutation.objects.create(claim=claim, mutation=mutation_log)
+    else:
+        logger.warning("Mutation log %s not found, claim %s not linked to it", client_mutation_id, claim.uuid)
 
 
 class CreateClaimMutation(OpenIMISMutation):
