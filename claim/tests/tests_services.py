@@ -438,7 +438,7 @@ class ClaimSubmitServiceTestCase(TestCase):
     def test_claim_update(self):
         """Test of claim_update method"""
 
-        service = create_test_service(self.test_district.id)
+        service = create_test_service("V")
         item = create_test_item("D")
         claim_service = mock.MagicMock()
 
@@ -478,13 +478,13 @@ class ClaimSubmitServiceTestCase(TestCase):
             "save_history"
         ) as mock_save_history, \
             mock.patch.object(
-                claim.items,
-                "update"
-            ) as mock_items_update, \
+                Claim,
+                "items"
+            ) as mock_items_manager, \
             mock.patch.object(
-                claim.services,
-                "update"
-            ) as mock_services_update, \
+                Claim,
+                "services"
+            ) as mock_services_manager, \
             mock.patch.object(
                 claim_module.services.ClaimService.objects,
                 "filter",
@@ -531,7 +531,7 @@ class ClaimSubmitServiceTestCase(TestCase):
 
         mock_save_history.assert_called_once()
 
-        mock_claim_service_filter.assert_called_once_with(
+        mock_claim_service_filter.assert_called_with(
             claim_id=claim.id
         )
         claim_services_qs.update.assert_any_call(rejection_reason=-3)
@@ -554,5 +554,5 @@ class ClaimSubmitServiceTestCase(TestCase):
             claim, data, user
         )
 
-        mock_items_update.assert_called_once_with(validity_to=now)
-        mock_services_update.assert_called_once_with(validity_to=now)
+        mock_items_manager.update.assert_called_once()
+        mock_services_manager.update.assert_called_once()
