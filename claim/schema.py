@@ -13,7 +13,7 @@ from core.schema import OrderedDjangoFilterConnectionField, OfficerGQLType
 from core import filter_validity
 from django.db.models.functions import Cast
 
-from .models import ClaimMutation, ClaimAttachment
+from .models import Claim, ClaimMutation, ClaimAttachment
 from django.utils.translation import gettext as _
 from graphene_django.filter import DjangoFilterConnectionField
 import ast
