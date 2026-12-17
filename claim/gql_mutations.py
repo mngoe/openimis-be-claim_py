@@ -14,7 +14,6 @@ from claim.validations import approved_amount, REJECTION_REASON_INVALID_CLAIM, R
 from core import filter_validity, assert_string_length
 from core.schema import TinyInt, SmallInt, OpenIMISMutation
 from core.gql.gql_mutations import mutation_on_uuids_from_filter, mutation_on_queryset_from_filter
-from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.utils.translation import gettext as _
@@ -263,6 +262,8 @@ class ClaimInputType(OpenIMISMutation.Input):
     restore = graphene.UUID(required=False)
     feedback_available = graphene.Boolean(default=False)
     feedback_status = TinyInt(required=False)
+    refer_from_id = graphene.Int(required=False)
+    refer_to_id = graphene.Int(required=False)
     feedback = graphene.Field(FeedbackInputType, required=False)
     care_type = graphene.String(required=False)
 
@@ -489,10 +490,7 @@ class CreateAttachmentMutation(OpenIMISMutation):
             if "client_mutation_label" in data:
                 data.pop('client_mutation_label')
             claim_uuid = data.pop("claim_uuid")
-            queryset = Claim.objects.filter(*filter_validity())
-            if settings.ROW_SECURITY:
-                from location.schema import LocationManager
-                queryset = LocationManager().build_user_location_filter_query( user._u, prefix='health_facility__location', queryset=queryset, loc_types=['D'])           
+            queryset = Claim.get_queryset(Claim.objects.all(), user)
             claim = queryset.filter(uuid=claim_uuid).first()
             if not claim:
                 raise PermissionDenied(_("unauthorized"))
@@ -513,13 +511,13 @@ class UpdateAttachmentMutation(OpenIMISMutation):
 
     @classmethod
     def async_mutate(cls, user, **data):
+        attachment = None
         try:
             if not user.has_perms(ClaimConfig.gql_mutation_update_claims_perms):
                 raise PermissionDenied(_("unauthorized"))
-            queryset = ClaimAttachment.objects.filter(*filter_validity())
-            if settings.ROW_SECURITY:
-                from location.schema import LocationManager
-                queryset = LocationManager().build_user_location_filter_query( user._u, prefix='claim__health_facility__location', queryset = queryset.select_related("claim"), loc_types=['D'])
+            queryset = ClaimAttachment.get_queryset(
+                ClaimAttachment.objects.filter(*ClaimAttachment.filter_validity()), user
+            )
 
             attachment = queryset \
                 .filter(id=data['id']) \
@@ -556,9 +554,9 @@ class UpdateAttachmentMutation(OpenIMISMutation):
         except Exception as exc:
             return [{
                 'message': _("claim.mutation.failed_to_update_claim_attachment") % {
-                    'code': attachment.claim.code,
-                    'filename': attachment.filename
-                },
+                        "code": attachment.claim.code if attachment else None,
+                        "filename": attachment.filename if attachment else None,
+                    },
                 'detail': str(exc)}]
 
 
@@ -571,13 +569,13 @@ class DeleteAttachmentMutation(OpenIMISMutation):
 
     @classmethod
     def async_mutate(cls, user, **data):
+        attachment = None
         try:
             if not user.has_perms(ClaimConfig.gql_mutation_update_claims_perms):
                 raise PermissionDenied(_("unauthorized"))
-            queryset = ClaimAttachment.objects.filter(*filter_validity())
-            if settings.ROW_SECURITY:
-                from location.schema import LocationManager
-                queryset = LocationManager().build_user_location_filter_query( user._u, prefix='health_facility__location', queryset = queryset, loc_types=['D'])     
+            queryset = ClaimAttachment.get_queryset(
+                ClaimAttachment.objects.filter(*ClaimAttachment.filter_validity()), user
+            )
             attachment = queryset \
                 .filter(id=data['id']) \
                 .first()
@@ -588,8 +586,8 @@ class DeleteAttachmentMutation(OpenIMISMutation):
         except Exception as exc:
             return [{
                 'message': _("claim.mutation.failed_to_delete_claim_attachment") % {
-                    'code': attachment.claim.code,
-                    'filename': attachment.filename
+                    "code": attachment.claim.code if attachment else None,
+                    "filename": attachment.filename if attachment else None,
                 },
                 'detail': str(exc)}]
 
@@ -736,6 +734,10 @@ class SubmitClaimsMutation(OpenIMISMutation, ClaimSubmissionStatsMixin):
             logger.warning("Total claims using uuids %s ", claims.count())
 
         for claim in claims:
+            user_submit_ip_address = data.get("user_submit_ip_address", None)
+            logger.info("Ip adress of the user submitting %s", user_submit_ip_address)
+            if user_submit_ip_address:
+                claim.user_submit_ip_address = user_submit_ip_address
             if remaining_uuid:
                 remaining_uuid.remove(claim.uuid.upper())
             c_errors += submit_claim(claim, user)
@@ -866,9 +868,16 @@ class BypassClaimsFeedbackMutation(OpenIMISMutation):
 
     @classmethod
     def async_mutate(cls, user, **data):
+        logger.info(
+            "BypassClaimsFeedbackMutation with ip %s", data.get("user_processed_ip_address", None))
         if not user.has_perms(ClaimConfig.gql_mutation_bypass_claim_feedback_perms):
             raise PermissionDenied(_("unauthorized"))
-        return set_claims_status(data['uuids'], 'feedback_status', Claim.FEEDBACK_BYPASSED)
+        return set_claims_status(
+            data['uuids'],
+            'feedback_status',
+            Claim.FEEDBACK_BYPASSED,
+            processed_ip_address=data.get("user_processed_ip_address", None)
+        )
 
 
 class SkipClaimsFeedbackMutation(OpenIMISMutation):
@@ -966,9 +975,16 @@ class BypassClaimsReviewMutation(OpenIMISMutation):
 
     @classmethod
     def async_mutate(cls, user, **data):
+        logger.info(
+            "BypassClaimsReviewMutation with ip %s", data.get("user_processed_ip_address", None))
         if not user.has_perms(ClaimConfig.gql_mutation_bypass_claim_review_perms):
             raise PermissionDenied(_("unauthorized"))
-        return set_claims_status(data['uuids'], 'review_status', Claim.REVIEW_BYPASSED)
+        return set_claims_status(
+            data['uuids'],
+            'review_status',
+            Claim.REVIEW_BYPASSED,
+            processed_ip_address=data.get("user_processed_ip_address", None)
+        )
 
 
 class DeliverClaimsReviewMutation(OpenIMISMutation):
@@ -983,13 +999,22 @@ class DeliverClaimsReviewMutation(OpenIMISMutation):
 
     @classmethod
     def async_mutate(cls, user, **data):
-        logger.error("SaveClaimReviewMutation")
+        logger.error("SaveClaimReviewMutation ")
+        logger.info(
+            "DeliverClaimsReviewMutation with ip %s", data.get("user_processed_ip_address", None)
+        )
         if not user.has_perms(ClaimConfig.gql_mutation_deliver_claim_review_perms):
             raise PermissionDenied(_("unauthorized"))
         errors = set_claims_status(data['uuids'], 'review_status', Claim.REVIEW_DELIVERED,
                                    {'audit_user_id_review': user.id_for_audit})
         # OMT-208 update the dedrem for the reviewed claims
-        errors += update_claims_dedrems(data["uuids"], user, 'review_status', Claim.REVIEW_DELIVERED)
+        errors += update_claims_dedrems(
+            data["uuids"],
+            user,
+            'review_status',
+            Claim.REVIEW_DELIVERED,
+            processed_ip_address=data.get("user_processed_ip_address", None)
+        )
 
         return errors
 
@@ -1039,6 +1064,9 @@ class SaveClaimReviewMutation(OpenIMISMutation):
                     "claim.validation.id_does_not_exist") % {'id': data['claim_uuid']}}]
             claim.save_history()
             claim.adjustment = data.get('adjustment', None)
+            last_updater_ip_address = data.get("last_updater_ip_address", None)
+            if last_updater_ip_address:
+                claim.last_updater_ip_address = last_updater_ip_address
             items = data.pop('items') if 'items' in data else []
             all_rejected = True
             for item in items:
@@ -1143,6 +1171,7 @@ class ProcessClaimsMutation(OpenIMISMutation, ClaimSubmissionStatsMixin):
 
     @classmethod
     def async_mutate(cls, user, **data):
+        logger.info("Process claim with ip %s", data.get("user_processed_ip_address", None))
         if not user.has_perms(ClaimConfig.gql_mutation_process_claims_perms):
             raise PermissionDenied(_("unauthorized"))
         errors = []
@@ -1162,8 +1191,11 @@ class ProcessClaimsMutation(OpenIMISMutation, ClaimSubmissionStatsMixin):
      
             claim.save_history()
             claim.audit_user_id_process = user.id_for_audit
+            user_processed_ip_address = data.get("user_processed_ip_address", None)
+            if user_processed_ip_address:
+                claim.user_processed_ip_address = user_processed_ip_address
             logger.debug("ProcessClaimsMutation: validating claim %s", claim.uuid)
-            c_errors += validate_and_process_dedrem_claim(claim, user, True)
+            c_errors += validate_and_process_dedrem_claim(claim, user, True, user_processed_ip_address)
 
             logger.debug("ProcessClaimsMutation: claim %s set processed or valuated", claim.uuid)
             if c_errors:
@@ -1238,5 +1270,5 @@ def set_claim_deleted(claim):
 
 
 
-def validate_and_process_dedrem_claim(claim, user, is_process):
-    return service_validate_and_process_dedrem_claim(claim, user, is_process)
+def validate_and_process_dedrem_claim(claim, user, is_process, user_valuated_ip=None):
+    return service_validate_and_process_dedrem_claim(claim, user, is_process, user_valuated_ip)

@@ -320,6 +320,36 @@ class Claim(core_models.VersionedModel, core_models.ExtendableModel):
         null=True,
         default=None,
     )
+    user_entered_ip_address = models.CharField(
+        db_column='UserEnteredIpAddress',
+        max_length=50,
+        blank=True,
+        null=True
+    )
+    last_updater_ip_address = models.CharField(
+        db_column='LastUpdaterIpAddress',
+        max_length=50,
+        blank=True,
+        null=True
+    )
+    user_submit_ip_address = models.CharField(
+        db_column='UserSubmitIpAddress',
+        max_length=50,
+        blank=True,
+        null=True
+    )
+    user_processed_ip_address = models.CharField(
+        db_column='UserProcessedIpAddress',
+        max_length=50,
+        blank=True,
+        null=True
+    )
+    user_valuated_ip_address = models.CharField(
+        db_column='UserValuatedIpAddress',
+        max_length=50,
+        blank=True,
+        null=True
+    )
 
     # row_id = models.BinaryField(db_column='RowID', blank=True, null=True)
 
@@ -565,6 +595,9 @@ class ClaimAttachmentType(core_models.VersionedModel):
 
 
 class ClaimAttachment(core_models.UUIDModel, core_models.UUIDVersionedModel):
+    # An attachment is as visible as its claim. Claim scopes itself in code, so
+    # this restricts through Claim.get_queryset rather than composing a path.
+    row_scope = core_models.ParentScope("claim")
     claim = models.ForeignKey(
         Claim, models.DO_NOTHING, related_name='attachments')
     general_type = models.CharField(max_length=4, choices=GeneralClaimAttachmentType.choices,
