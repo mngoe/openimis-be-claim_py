@@ -12,6 +12,7 @@ from claim.models import (ClaimDedRem, Prescriber,Speciality,Status,PrescriberMu
                           ClaimAttachmentType, ClaimServiceService, ClaimServiceItem)
 from django.utils.translation import gettext as _
 from django.core.exceptions import PermissionDenied
+from core.gql import ScopedQuerysetMixin
 
 
 
@@ -197,7 +198,7 @@ class ClaimGQLType(DjangoObjectType):
         return Claim.get_queryset(queryset, info).all()
 
 
-class ClaimAttachmentGQLType(DjangoObjectType):
+class ClaimAttachmentGQLType(ScopedQuerysetMixin, DjangoObjectType):
     doc = graphene.String()
 
     class Meta:
@@ -217,9 +218,8 @@ class ClaimAttachmentGQLType(DjangoObjectType):
         connection_class = ExtendedConnection
 
     @classmethod
-    def get_queryset(cls, queryset, info):
-        queryset = queryset.filter(*filter_validity())
-        return queryset
+    def refine_queryset(cls, queryset, info):
+        return queryset.filter(*ClaimAttachment.filter_validity())
 
 
 class ClaimAttachmentTypeGQLType(DjangoObjectType):
