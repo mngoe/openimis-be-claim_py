@@ -25,7 +25,7 @@ class ClaimDedRemGQLType(DjangoObjectType):
         interfaces = (graphene.relay.Node,)
 
 
-class ClaimAdminGQLType(DjangoObjectType):
+class ClaimAdminGQLType(ScopedQuerysetMixin, DjangoObjectType):
     """
     Details about a Claim Administrator
     """
