@@ -4,16 +4,18 @@ from enum import Enum
 from core.models import Officer, MutationLog
 from insuree.models import Insuree, Family
 from location.models import HealthFacility, Location, LocationManager
-from .services import check_unique_claim_code
+from .services import check_unique_claim_code, is_claim_code_generated
 import django
 from core.schema import signal_mutation_module_validate, signal_mutation_module_after_mutating
 from django.db.models import OuterRef, Subquery, Avg, Q
 import graphene_django_optimizer as gql_optimizer
 from core.schema import OrderedDjangoFilterConnectionField, OfficerGQLType
 from core import filter_validity
+from core.gql import legacy_row_filters, row_filter_arguments
+from core.models import Audits, Validity
 from django.db.models.functions import Cast
 
-from .models import ClaimMutation, ClaimAttachment
+from .models import Claim, ClaimMutation, ClaimAttachment
 from django.utils.translation import gettext as _
 from graphene_django.filter import DjangoFilterConnectionField
 import ast
@@ -39,7 +41,8 @@ class Query(graphene.ObjectType):
         attachment_status=graphene.Int(required=False),
         care_type=graphene.String(required=False),
         show_restored=graphene.Boolean(required=False),
-        rejection_code=graphene.Int(required=False)
+        rejection_code=graphene.Int(required=False),
+        **row_filter_arguments(),
     )
 
     claim = graphene.Field(
@@ -51,14 +54,16 @@ class Query(graphene.ObjectType):
     claim_attachments = DjangoFilterConnectionField(
         ClaimAttachmentGQLType
     )
-    claim_admins = DjangoFilterConnectionField(
+    claim_admins = OrderedDjangoFilterConnectionField(
         ClaimAdminGQLType,
         search=graphene.String(),
         region_uuid=graphene.String(),
-        district_uuid=graphene.String()
+        district_uuid=graphene.String(),
+        **row_filter_arguments(),
     )
-    claim_officers = DjangoFilterConnectionField(
-        OfficerGQLType, search=graphene.String()
+    claim_officers = OrderedDjangoFilterConnectionField(
+        OfficerGQLType, search=graphene.String(),
+        **row_filter_arguments(),
     )
 
     insuree_name_by_chfid = graphene.String(
@@ -81,7 +86,8 @@ class Query(graphene.ObjectType):
         ClaimGQLType,
         icd=graphene.String(required=True),
         chfid=graphene.String(required=True),
-        description="Return last claim (date claimed) with identical diagnosis for given insuree."
+        description="Return last claim (date claimed) with identical diagnosis for given insuree.",
+        **row_filter_arguments(),
     )
 
     claim_attachment_type = DjangoFilterConnectionField(
@@ -107,7 +113,8 @@ class Query(graphene.ObjectType):
         attachment_status=graphene.Int(required=False),
         care_type=graphene.String(required=False),
         show_restored=graphene.Boolean(required=False),
-        rejection_code=graphene.Int(required=False)
+        rejection_code=graphene.Int(required=False),
+        **row_filter_arguments(),
     )
 
     def resolve_insuree_name_by_chfid(self, info, **kwargs):
@@ -132,30 +139,22 @@ class Query(graphene.ObjectType):
         return False if errors else True
 
     def resolve_claim(self, info, id=None, uuid=None, **kwargs):
+        # the right is required whatever ROW_SECURITY says (reference H05)
         if not info.context.user.has_perms(ClaimConfig.gql_query_claims_perms):
             raise PermissionDenied(_("unauthorized"))
-
-        # A plain Field gets no queryset hook from graphene, so the lookup goes
-        # through the model's row security itself. A claim outside the user's
-        # scope resolves to null, exactly like one that does not exist, so the
-        # answer does not reveal which ids exist elsewhere.
+        # scoped lookup: a claim outside the user's scope reads as null (was an IDOR)
+        claims = Claim.get_queryset(Claim.objects.all(), info.context.user)
         if id is not None:
-            lookup = {"id": id}
-        elif uuid is not None:
-            lookup = {"uuid": uuid}
-        else:
-            return None
-        return Claim.get_queryset(Claim.objects.all(), info).filter(**lookup).first()
+            return claims.filter(id=id).first()
+        if uuid is not None:
+            return claims.filter(uuid=uuid).first()
 
     def resolve_claims(self, info, **kwargs):
         class AttachmentStatusEnum(Enum):
             NONE = 0
             WITH = 1
             WITHOUT = 2
-        if (
-            not info.context.user.has_perms(ClaimConfig.gql_query_claims_perms)
-            and settings.ROW_SECURITY
-        ):
+        if not info.context.user.has_perms(ClaimConfig.gql_query_claims_perms):
             raise PermissionDenied(_("unauthorized"))
         query = Claim.objects
         filters = []
@@ -265,7 +264,10 @@ class Query(graphene.ObjectType):
 
         user_health_facility = HealthFacility.objects.filter(*hf_filters)
 
-        filters = [*filter_validity(**kwargs)]
+        # the claim admins' own validity is applied by ClaimAdmin.get_queryset (OP-2029):
+        # live ones unless isDeleted / showHistory say otherwise
+        legacy_row_filters(info, kwargs, validity=Validity.NOW)
+        filters = []
         if user_health_facility:
             filters += [Q(health_facility__in=user_health_facility)]
 
@@ -280,7 +282,14 @@ class Query(graphene.ObjectType):
         if not info.context.user.has_perms(ClaimConfig.gql_query_claim_officers_perms):
             raise PermissionDenied(_("unauthorized"))
 
-        qs = Officer.objects
+        # live officers unless isDeleted / showHistory say otherwise: Officer.get_queryset
+        # (OP-2029), through OfficerGQLType
+        legacy_row_filters(info, kwargs, validity=Validity.NOW)
+        qs = Officer.objects.all()
+        if settings.ROW_SECURITY:
+            # only the officers of the user's districts (an officer's location is a district)
+            qs = qs.filter(LocationManager().build_user_location_filter_query(
+                info.context.user._u, prefix='location', loc_types=['D']))
 
         if search is not None:
             qs = qs.filter(
@@ -293,19 +302,23 @@ class Query(graphene.ObjectType):
     def resolve_fsp_from_claim(self, info, **kwargs):
         if not info.context.user.has_perms(ClaimConfig.gql_query_claim_officers_perms):
             raise PermissionDenied(_("unauthorized"))
-        result = Insuree.objects.filter(
+        insuree = Insuree.get_queryset(Insuree.objects.all(), info.context.user).filter(
             chf_id=kwargs['insuree_code'],
             *filter_validity(validity=kwargs['date_claimed']),
-        ).first().health_facility
-        return result
+        ).first()
+        # an insuree outside the user's scope reads as unknown
+        return insuree.health_facility if insuree else None
 
     def resolve_claim_with_same_diagnosis(self, info, **kwargs):
         if not info.context.user.has_perms(ClaimConfig.gql_query_claim_officers_perms):
             raise PermissionDenied(_("unauthorized"))
 
+        # row security and the claim's own validity are applied by ClaimGQLType ->
+        # Claim.get_queryset (OP-2029): live claims unless isDeleted / showHistory say otherwise
+        legacy_row_filters(info, kwargs, validity=Validity.NOW)
         qs = Claim.objects.filter(icd__code=kwargs['icd'], icd__validity_to__isnull=True,
                                   insuree__chf_id=kwargs['chfid'], insuree__validity_to__isnull=True,
-                                  validity_to__isnull=True).order_by("date_claimed")
+                                  ).order_by("date_claimed")
         return qs
 
     def resolve_pregnancy_age(self, info, claim_date_to, family_id, product, **kwargs):
@@ -367,10 +380,10 @@ class Query(graphene.ObjectType):
         ):
             raise PermissionDenied(_("unauthorized"))
 
-        query = Claim.objects.filter(
-            code=target_claim.code,
-            validity_to__isnull=False
-        )
+        # the history of a claim is every non-live row with its code: the audit copies
+        # and the claim itself once deleted -- applied by Claim.get_queryset (OP-2029)
+        legacy_row_filters(info, kwargs, validity=Validity.DELETED_NOW, audits=Audits.ALL)
+        query = Claim.objects.filter(code=target_claim.code)
 
         filters = []
 
@@ -433,16 +446,35 @@ def on_claim_after_mutation(sender, **kwargs):
         return []
     elif kwargs.get('mutation_class', None) != 'CreateClaimMutation':
         return []
-    if 'data' in kwargs and kwargs['data'].get('autogenerate'):
-        try:
-            mutation_client_id = kwargs.get('data')['client_mutation_id']
-            mutation_log = MutationLog.objects.filter(client_mutation_id=mutation_client_id).first()
-            mutation_log.client_mutation_label = kwargs['data']['client_mutation_label']
-            mutation_log.autogenerated_code = kwargs['data']['code']
-            mutation_log.save()
+    if 'data' in kwargs and is_claim_code_generated(kwargs['data']):
+        data = kwargs['data']
+        mutation_log_id = kwargs.get('mutation_log_id')
+        mutation_log = MutationLog.objects.filter(id=mutation_log_id).first() if mutation_log_id else None
+        if mutation_log is None and data.get('client_mutation_id'):
+            mutation_log = MutationLog.objects.filter(client_mutation_id=data['client_mutation_id']).first()
+        if mutation_log is None:
+            logger.error("Mutation log not found for the created claim, the generated code is not recorded")
             return []
-        except KeyError as e:
-            logger.error("Client Mutation ID not found in claim signal after mutation, error: ", e)
+        # The generated code is read from the created claim: mobile requests do not carry the
+        # "autogenerate" flag, so core does not merge the generated code into `data` for them.
+        claim_mutation = ClaimMutation.objects.filter(mutation=mutation_log).select_related('claim').first()
+        if claim_mutation:
+            code = claim_mutation.claim.code
+        elif data.get('autogenerate'):
+            # Reachable: `data` is core's dict. async_mutate receives a copy (mutation_data = data.copy()),
+            # so assign_claim_code removes "autogenerate" from that copy only, and core merges the
+            # mutation result (generated code) into this dict for flagged requests.
+            code = data.get('code')
+        else:
+            # e.g. a mobile claim: data['code'] is the code typed by the user, not the generated one
+            logger.error("Created claim not linked to mutation log %s, the generated code is not recorded",
+                         mutation_log.id)
+            return []
+        mutation_log.client_mutation_label = (
+            data.get('client_mutation_label') if data.get('autogenerate') else f"Create Claim - {code}"
+        )
+        mutation_log.autogenerated_code = code
+        mutation_log.save()
     return []
 
 

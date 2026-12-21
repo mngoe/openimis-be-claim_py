@@ -3,6 +3,7 @@ import graphene
 from core import prefix_filterset, ExtendedConnection, filter_validity
 from graphene.utils.deduplicator import deflate
 from graphene_django import DjangoObjectType
+from core.gql import ScopedQuerysetMixin
 from insuree.schema import InsureeGQLType
 from location.schema import HealthFacilityGQLType
 from medical.schema import DiagnosisGQLType
@@ -16,7 +17,7 @@ from django.core.exceptions import PermissionDenied
 from core.gql import ScopedQuerysetMixin
 
 
-class ClaimDedRemGQLType(DjangoObjectType):
+class ClaimDedRemGQLType(ScopedQuerysetMixin, DjangoObjectType):
     """
     Details about Claim demands and remunerated amounts
     """
@@ -46,8 +47,7 @@ class ClaimAdminGQLType(ScopedQuerysetMixin, DjangoObjectType):
     def refine_queryset(cls, queryset, info):
         return queryset.filter(*ClaimAttachment.filter_validity())
 
-
-class ClaimGQLType(DjangoObjectType):
+class ClaimGQLType(ScopedQuerysetMixin, DjangoObjectType):
     """
     Main element for a Claim. It can contain items and/or services.
     The filters are possible on BatchRun, Insuree, HealthFacility, Admin and ICD in addition to the Claim fields
@@ -87,6 +87,7 @@ class ClaimGQLType(DjangoObjectType):
         interfaces = (graphene.relay.Node,)
         filter_fields = {
             "uuid": ["exact"],
+            "audited": ["exact"],
             "code": ["exact", "istartswith", "icontains", "iexact"],
             "status": ["exact", "gt"],
             "date_claimed": ["exact", "lt", "lte", "gt", "gte"],
@@ -133,10 +134,8 @@ class ClaimGQLType(DjangoObjectType):
         return claim_mutation.mutation.client_mutation_id if claim_mutation else None
 
     @classmethod
-    def get_queryset(cls, queryset, info):
-        if info.field_name == "claimHistory":
-            return queryset
-        return Claim.get_queryset(queryset, info).all()
+    def refine_queryset(cls, queryset, info):
+        return queryset.all()
 
 
 class ClaimAttachmentGQLType(ScopedQuerysetMixin, DjangoObjectType):
@@ -159,9 +158,8 @@ class ClaimAttachmentGQLType(ScopedQuerysetMixin, DjangoObjectType):
         connection_class = ExtendedConnection
 
     @classmethod
-    def get_queryset(cls, queryset, info):
-        queryset = queryset.filter(*filter_validity())
-        return queryset
+    def refine_queryset(cls, queryset, info):
+        return queryset.filter(*filter_validity())
 
 
 class ClaimAttachmentTypeGQLType(DjangoObjectType):
@@ -175,12 +173,12 @@ class ClaimAttachmentTypeGQLType(DjangoObjectType):
         connection_class = ExtendedConnection
 
 
-class FeedbackGQLType(DjangoObjectType):
+class FeedbackGQLType(ScopedQuerysetMixin, DjangoObjectType):
     class Meta:
         model = Feedback
 
 
-class ClaimItemGQLType(DjangoObjectType):
+class ClaimItemGQLType(ScopedQuerysetMixin, DjangoObjectType):
     """
     Contains the items within a specific Claim
     """
@@ -189,7 +187,7 @@ class ClaimItemGQLType(DjangoObjectType):
         model = ClaimItem
 
 
-class ClaimServiceGQLType(DjangoObjectType):
+class ClaimServiceGQLType(ScopedQuerysetMixin, DjangoObjectType):
     """
     Contains the services within a specific Claim
     """

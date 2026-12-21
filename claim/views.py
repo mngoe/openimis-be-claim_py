@@ -22,10 +22,13 @@ def print(request):
     return report_service.process('claim_claim', data, claim.template)
 
 
+@api_view(["GET"])
+@permission_classes([checkUserWithRights(ClaimConfig.gql_query_claims_perms)])
 def attach(request):
+    # authenticated + claim query right (DRF), then row security: the attachment
+    # follows its claim (ClaimAttachment.row_scope = ParentScope("claim"))
     queryset = ClaimAttachment.get_queryset(
-        ClaimAttachment.objects.filter(*core.filter_validity()), request.user
-    )
+        ClaimAttachment.objects.filter(*core.filter_validity()), request.user).select_related("claim")
     attachment = queryset\
         .filter(id=request.GET['id'])\
         .first()
