@@ -730,8 +730,6 @@ def check_user_health_facility(user, hf_id):
     if not allowed.exists():
         raise PermissionDenied(_("Invalid health facility code or health facility not allowed for user"))
 
-
-def update_or_create_claim(data, user, program):
          
 @transaction.atomic
 def update_or_create_claim(data, user, program=None):
