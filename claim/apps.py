@@ -30,6 +30,17 @@ DEFAULT_CFG = {
     "max_claim_length": 20,
     "claim_validation_multiple_services_explanation_required": True,
     "autogenerate_func": 'claim.utils.autogenerate_nepali_claim_code',
+    # Claim numbering by Health Facility and Program (CSU Cameroon, RfC D34):
+    # <HF code><separator><Program code><separator><sequence>, e.g. JMHOS001.VIH.000001
+    "claim_code_numbering": {
+        "enabled": False,
+        # Programs whose claim codes stay manually entered (Chèque Santé)
+        "manual_program_codes": ["CCS"],
+        # Claim sources whose new claims are numbered by the backend
+        "sources": ["WEB", "MOB"],
+        "separator": ".",
+        "sequence_length": 6,
+    },
     "additional_diagnosis_number_allowed": 4,
     "claim_max_restore": None,
     "allowed_domains_attachments": [],
@@ -71,6 +82,7 @@ class ClaimConfig(AppConfig):
     claim_validation_multiple_services_explanation_required = None
     # Provide absolute path to autogenerating function for claim code
     autogenerate_func = None
+    claim_code_numbering = {}
     additional_diagnosis_number_allowed = None  # Currently code supports 4 diagnoses maximum, going above will not work
     allowed_domains_attachments = None
 
