@@ -352,6 +352,8 @@ class FeedbackPrompt(core_models.VersionedModel):
 
 
 class ClaimAttachmentsCount(models.Model):
+    # An attachment is as visible as its claim. Claim scopes itself in code, so
+    # this restricts through Claim.get_queryset rather than composing a path.
     claim = models.OneToOneField(Claim, primary_key=True, related_name='attachments_count', on_delete=models.DO_NOTHING)
     value = models.IntegerField(db_column='attachments_count')
 
