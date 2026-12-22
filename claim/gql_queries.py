@@ -14,6 +14,7 @@ from claim.models import (ClaimDedRem, Claim, ClaimAdmin, Feedback, ClaimItem, C
                           ClaimAttachmentType, ClaimServiceService, ClaimServiceItem)
 from django.utils.translation import gettext as _
 from django.core.exceptions import PermissionDenied
+from core.gql import ScopedQuerysetMixin
 
 
 class ClaimDedRemGQLType(ScopedQuerysetMixin, DjangoObjectType):
@@ -42,6 +43,9 @@ class ClaimAdminGQLType(ScopedQuerysetMixin, DjangoObjectType):
         }
         connection_class = ExtendedConnection
 
+    @classmethod
+    def refine_queryset(cls, queryset, info):
+        return queryset.filter(*ClaimAttachment.filter_validity())
 
 class ClaimGQLType(ScopedQuerysetMixin, DjangoObjectType):
     """

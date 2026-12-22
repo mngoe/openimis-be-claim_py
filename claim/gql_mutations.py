@@ -14,7 +14,6 @@ from claim.validations import approved_amount, REJECTION_REASON_INVALID_CLAIM, R
 from core import filter_validity, assert_string_length
 from core.schema import TinyInt, SmallInt, OpenIMISMutation
 from core.gql.gql_mutations import mutation_on_uuids_from_filter, mutation_on_queryset_from_filter
-from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.utils.translation import gettext as _
@@ -513,6 +512,7 @@ class UpdateAttachmentMutation(OpenIMISMutation):
 
     @classmethod
     def async_mutate(cls, user, **data):
+        attachment = None
         try:
             if not user.has_perms(ClaimConfig.gql_mutation_update_claims_perms):
                 raise PermissionDenied(_("unauthorized"))
@@ -555,9 +555,9 @@ class UpdateAttachmentMutation(OpenIMISMutation):
         except Exception as exc:
             return [{
                 'message': _("claim.mutation.failed_to_update_claim_attachment") % {
-                    'code': attachment.claim.code,
-                    'filename': attachment.filename
-                },
+                        "code": attachment.claim.code if attachment else None,
+                        "filename": attachment.filename if attachment else None,
+                    },
                 'detail': str(exc)}]
 
 
@@ -586,8 +586,8 @@ class DeleteAttachmentMutation(OpenIMISMutation):
         except Exception as exc:
             return [{
                 'message': _("claim.mutation.failed_to_delete_claim_attachment") % {
-                    'code': attachment.claim.code if attachment else None,
-                    'filename': attachment.filename if attachment else None
+                    "code": attachment.claim.code if attachment else None,
+                    "filename": attachment.filename if attachment else None,
                 },
                 'detail': str(exc)}]
 

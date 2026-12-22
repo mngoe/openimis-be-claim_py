@@ -15,7 +15,7 @@ from core.gql import legacy_row_filters, row_filter_arguments
 from core.models import Audits, Validity
 from django.db.models.functions import Cast
 
-from .models import Claim, ClaimMutation
+from .models import Claim, ClaimMutation, ClaimAttachment
 from django.utils.translation import gettext as _
 from graphene_django.filter import DjangoFilterConnectionField
 import ast
@@ -237,6 +237,7 @@ class Query(graphene.ObjectType):
     def resolve_claim_attachments(self, info, **kwargs):
         if not info.context.user.has_perms(ClaimConfig.gql_query_claims_perms):
             raise PermissionDenied(_("unauthorized"))
+        return ClaimAttachment.get_queryset(ClaimAttachment.objects.all(), info)
 
     def resolve_claim_admins(
             self,
