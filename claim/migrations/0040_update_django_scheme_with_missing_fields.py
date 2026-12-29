@@ -35,6 +35,14 @@ class Migration(migrations.Migration):
                 'ALTER TABLE "tblClaim" ALTER COLUMN "ClaimUUID" DROP DEFAULT;'
             ),
         ),
+        migrations.RunSQL(
+            sql=(
+                'ALTER TABLE "tblClaimItems" ALTER COLUMN "ValidityFrom" SET DEFAULT NOW();'
+            ),
+            reverse_sql=(
+                'ALTER TABLE "tblClaimItems" ALTER COLUMN "ValidityFrom" DROP DEFAULT;'
+            ),
+        ),
         migrations.AlterField(
             model_name='claim',
             name='validity_from',
