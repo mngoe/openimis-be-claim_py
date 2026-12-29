@@ -53,10 +53,18 @@ class Migration(migrations.Migration):
         ),
         migrations.RunSQL(
             sql=(
-                'ALTER TABLE "tblClaimItems" ALTER COLUMN "QtyProvided" SET DEFAULT 0;'
+                'ALTER TABLE "tblClaimServices" ALTER COLUMN "ValidityFrom" SET DEFAULT NOW();'
             ),
             reverse_sql=(
-                'ALTER TABLE "tblClaimItems" ALTER COLUMN "QtyProvided" DROP DEFAULT;'
+                'ALTER TABLE "tblClaimServices" ALTER COLUMN "ValidityFrom" DROP DEFAULT;'
+            ),
+        ),
+        migrations.RunSQL(
+            sql=(
+                'ALTER TABLE "tblClaimServices" ALTER COLUMN "ClaimserviceStatus" SET DEFAULT 0;'
+            ),
+            reverse_sql=(
+                'ALTER TABLE "tblClaimServices" ALTER COLUMN "ClaimserviceStatus" DROP DEFAULT;'
             ),
         ),
         migrations.RunSQL(
