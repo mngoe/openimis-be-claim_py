@@ -23,6 +23,10 @@ class Migration(migrations.Migration):
         migrations.RunPython(
             fill_null_validity_from, migrations.RunPython.noop
         ),
+        migrations.RunSQL(
+            sql='ALTER TABLE "tblClaim" ALTER COLUMN "ValidityFrom" SET DEFAULT NOW();',
+            reverse_sql='ALTER TABLE "tblClaim" ALTER COLUMN "ValidityFrom" DROP DEFAULT;',
+        ),
         migrations.AlterField(
             model_name='claim',
             name='validity_from',
