@@ -29,11 +29,10 @@ class Migration(migrations.Migration):
         ),
         migrations.RunSQL(
             sql=(
-                'ALTER TABLE "tblClaim" '
-                'ADD COLUMN "ClaimUUID" VARCHAR(36) DEFAULT gen_random_uuid() UNIQUE;'
+                'ALTER TABLE "tblClaim" ALTER COLUMN "ClaimUUID" SET DEFAULT gen_random_uuid();'
             ),
             reverse_sql=(
-                'ALTER TABLE "tblClaim" DROP COLUMN "ClaimUUID";'
+                'ALTER TABLE "tblClaim" ALTER COLUMN "ClaimUUID" DROP DEFAULT;'
             ),
         ),
         migrations.AlterField(
