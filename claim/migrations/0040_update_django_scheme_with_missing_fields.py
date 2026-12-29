@@ -27,6 +27,15 @@ class Migration(migrations.Migration):
             sql='ALTER TABLE "tblClaim" ALTER COLUMN "ValidityFrom" SET DEFAULT NOW();',
             reverse_sql='ALTER TABLE "tblClaim" ALTER COLUMN "ValidityFrom" DROP DEFAULT;',
         ),
+        migrations.RunSQL(
+            sql=(
+                'ALTER TABLE "tblClaim" '
+                'ADD COLUMN "ClaimUUID" VARCHAR(36) DEFAULT gen_random_uuid() UNIQUE;'
+            ),
+            reverse_sql=(
+                'ALTER TABLE "tblClaim" DROP COLUMN "ClaimUUID";'
+            ),
+        ),
         migrations.AlterField(
             model_name='claim',
             name='validity_from',
