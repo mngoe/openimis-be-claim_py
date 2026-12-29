@@ -3,8 +3,15 @@
 import core.fields
 import datetime
 from django.db import migrations, models
-import django.db.models.deletion
+from django.utils import timezone
 
+
+def fill_null_validity_from(apps, schema_editor):
+    Claim = apps.get_model('claim_batch', 'Claim')
+    # Mettre à jour toutes les lignes où ValidityFrom est NULL
+    Claim.objects.filter(validity_from__isnull=True).update(
+        validity_from=timezone.now()
+    )
 
 class Migration(migrations.Migration):
 
@@ -13,6 +20,9 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(
+            fill_null_validity_from, migrations.RunPython.noop
+        ),
         migrations.AlterField(
             model_name='claim',
             name='validity_from',
