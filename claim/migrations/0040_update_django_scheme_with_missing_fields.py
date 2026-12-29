@@ -7,7 +7,7 @@ from django.utils import timezone
 
 
 def fill_null_validity_from(apps, schema_editor):
-    Claim = apps.get_model('claim_batch', 'Claim')
+    Claim = apps.get_model('claim', 'Claim')
     # Mettre à jour toutes les lignes où ValidityFrom est NULL
     Claim.objects.filter(validity_from__isnull=True).update(
         validity_from=timezone.now()
